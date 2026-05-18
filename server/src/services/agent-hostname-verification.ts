@@ -52,10 +52,21 @@ export type AgentHostnameVerification =
       verified_domains: string[];
     };
 
-export async function verifyAgentHostname(
-  orgId: string,
+export async function lookupVerifiedDomains(orgId: string): Promise<string[]> {
+  const pool = getPool();
+  const r = await pool.query<{ domain: string }>(
+    `SELECT domain FROM organization_domains
+     WHERE workos_organization_id = $1 AND verified = true`,
+    [orgId],
+  );
+  return r.rows.map((row) => row.domain.toLowerCase());
+}
+
+export function checkAgentHostname(
   agentUrl: string,
-): Promise<AgentHostnameVerification> {
+  verifiedDomains: string[],
+  orgId?: string,
+): AgentHostnameVerification {
   let hostname: string;
   try {
     hostname = new URL(agentUrl).hostname.toLowerCase();
@@ -75,14 +86,6 @@ export async function verifyAgentHostname(
       verified_domains: [],
     };
   }
-
-  const pool = getPool();
-  const r = await pool.query<{ domain: string }>(
-    `SELECT domain FROM organization_domains
-     WHERE workos_organization_id = $1 AND verified = true`,
-    [orgId],
-  );
-  const verifiedDomains = r.rows.map((row) => row.domain.toLowerCase());
 
   if (verifiedDomains.length === 0) {
     logger.warn(
@@ -113,6 +116,14 @@ export async function verifyAgentHostname(
     agent_hostname: hostname,
     verified_domains: verifiedDomains,
   };
+}
+
+export async function verifyAgentHostname(
+  orgId: string,
+  agentUrl: string,
+): Promise<AgentHostnameVerification> {
+  const verifiedDomains = await lookupVerifiedDomains(orgId);
+  return checkAgentHostname(agentUrl, verifiedDomains, orgId);
 }
 
 /**

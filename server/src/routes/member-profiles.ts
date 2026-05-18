@@ -32,6 +32,8 @@ import { emailPrefsDb } from "../db/email-preferences-db.js";
 import { slugify } from "../services/collection-feed-sync.js";
 import {
   verifyAgentHostname,
+  lookupVerifiedDomains,
+  checkAgentHostname,
   buildUnverifiedHostnameMessage,
   isHostnameOwnershipRejection,
 } from "../services/agent-hostname-verification.js";
@@ -973,6 +975,7 @@ export function createMemberProfileRouter(config: MemberProfileRoutesConfig): Ro
       // creates a fresh profile, so there are no existing entries to
       // honor. All agents in the body are NEW writes.
       if (Array.isArray(agents)) {
+        const postVerifiedDomains = await lookupVerifiedDomains(targetOrgId);
         for (let i = 0; i < agents.length; i++) {
           // Canonicalization loop above 400s on any entry without a
           // string `url`, so by here every `agents[i].url` is a
@@ -980,7 +983,7 @@ export function createMemberProfileRouter(config: MemberProfileRoutesConfig): Ro
           // without a conditional that CodeQL classifies as a
           // user-controlled bypass.
           const agentUrl = (agents[i] as AgentConfig).url as string;
-          const verification = await verifyAgentHostname(targetOrgId, agentUrl);
+          const verification = checkAgentHostname(agentUrl, postVerifiedDomains, targetOrgId);
           if (isHostnameOwnershipRejection(verification)) {
             return res.status(400).json({
               error: 'unverified_hostname',
@@ -1281,6 +1284,7 @@ export function createMemberProfileRouter(config: MemberProfileRoutesConfig): Ro
             })
             .filter((u): u is string => u !== null),
         );
+        const putVerifiedDomains = await lookupVerifiedDomains(targetOrgId);
         for (let i = 0; i < updates.agents.length; i++) {
           // Canonicalization loop above 400s on any entry without a
           // string `url`, so by here every `updates.agents[i].url` is a
@@ -1289,7 +1293,7 @@ export function createMemberProfileRouter(config: MemberProfileRoutesConfig): Ro
           // user-controlled bypass.
           const agentUrl = (updates.agents[i] as AgentConfig).url as string;
           if (existingUrls.has(agentUrl)) continue;
-          const verification = await verifyAgentHostname(targetOrgId, agentUrl);
+          const verification = checkAgentHostname(agentUrl, putVerifiedDomains, targetOrgId);
           if (isHostnameOwnershipRejection(verification)) {
             return res.status(400).json({
               error: 'unverified_hostname',
